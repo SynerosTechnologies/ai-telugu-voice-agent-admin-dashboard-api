@@ -1,0 +1,22 @@
+# Python virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Environment secrets & local auth database
+.env
+.env.*
+!.env.example
+data/
+*.db
+*.sqlite3
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
