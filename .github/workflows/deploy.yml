@@ -1,0 +1,91 @@
+name: deploy
+
+# Tests on a GitHub-hosted runner, then deploys on the voice-agent host itself
+# through a self-hosted runner registered for THIS repo (deploy/install-runner.sh).
+# The host is chosen by the repository variable DEPLOY_HOST (a runner label);
+# unset means `aws-gpu-host`, the same label the voice agent uses on AWS.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: dashboard-api-deploy
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest -q
+
+  deploy:
+    needs: test
+    runs-on: [self-hosted, "${{ vars.DEPLOY_HOST || 'aws-gpu-host' }}"]
+    timeout-minutes: 20
+    env:
+      COMPOSE_FILE: deploy/docker-compose.yml
+      ENV_FILE: /home/deploy/secrets/dashboard-api.env
+      NETWORK: temple-voice-agent_temple-net
+      IMAGE: temple-dashboard-api
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Preflight
+        run: |
+          set -euo pipefail
+          [[ -f "$ENV_FILE" ]] || { echo "::error::$ENV_FILE is missing. Run deploy/host-setup.sh on the host once (deploy/README.md)."; exit 1; }
+          docker network inspect "$NETWORK" >/dev/null 2>&1 \
+            || { echo "::error::Docker network $NETWORK not found. The voice-agent stack must be running on this host."; exit 1; }
+          docker ps --format '{{.Names}}' | grep -qx 'temple-voice-agent-postgres-1' \
+            || { echo "::error::The voice agent's postgres container is not running on this host."; exit 1; }
+
+      # Keep what is running as :previous so a failed deploy can go back.
+      - name: Snapshot current image as :previous
+        run: |
+          docker tag "$IMAGE:latest" "$IMAGE:previous" 2>/dev/null \
+            && echo "tagged $IMAGE:previous" \
+            || echo "first deploy: nothing to snapshot"
+
+      - name: Build and start
+        run: |
+          set -euo pipefail
+          docker compose build
+          docker compose up -d --no-build --remove-orphans
+
+      - name: Wait until healthy
+        id: health
+        run: |
+          set -euo pipefail
+          cid=$(docker compose ps -q dashboard-api)
+          for i in $(seq 1 40); do
+            state=$(docker inspect -f '{{.State.Health.Status}}' "$cid" 2>/dev/null || echo none)
+            echo "attempt $i/40: $state"
+            [[ "$state" == healthy ]] && exit 0
+            sleep 5
+          done
+          echo "::error::dashboard-api did not become healthy"
+          docker compose logs --tail 80 dashboard-api || true
+          exit 1
+
+      - name: Roll back
+        if: failure() && steps.health.outcome == 'failure'
+        run: |
+          set -euo pipefail
+          if docker image inspect "$IMAGE:previous" >/dev/null 2>&1; then
+            docker tag "$IMAGE:previous" "$IMAGE:latest"
+            docker compose up -d --no-build --force-recreate
+            echo "::warning::rolled back to the previous image"
+          else
+            echo "::error::first deploy: nothing to roll back to. The container is left running for inspection."
+          fi
+
+      - name: Status
+        if: success()
+        run: docker compose ps

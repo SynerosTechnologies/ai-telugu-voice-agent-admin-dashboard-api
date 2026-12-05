@@ -1,0 +1,39 @@
+# Dashboard API on the voice-agent host. A separate compose project that joins
+# the voice agent's network, so redeploying either one never restarts the other.
+#
+# The network is created by the voice agent's compose project
+# (<COMPOSE_PROJECT_NAME>_temple-net), which is why it is declared external:
+# the voice-agent stack must be up first. Inside it this service reaches
+# postgres, qdrant, api-gateway and agent by their service names.
+name: temple-dashboard-api
+
+services:
+  dashboard-api:
+    image: temple-dashboard-api:latest
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    # Created once by deploy/host-setup.sh. Never in git.
+    env_file:
+      - path: /home/deploy/secrets/dashboard-api.env
+        required: false
+    restart: unless-stopped
+    mem_limit: 512m
+    volumes:
+      - dashboard-api-data:/data
+    networks:
+      - temple-net
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    # No published ports: only the dashboard web container (nginx) talks to it.
+
+networks:
+  temple-net:
+    external: true
+    name: temple-voice-agent_temple-net
+
+volumes:
+  dashboard-api-data:
