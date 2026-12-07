@@ -35,9 +35,13 @@ class Settings(BaseSettings):
     pg_db: str = Field(default="temple_voice", alias="PG_DB")
     pg_user: str = Field(default="temple_readonly", alias="PG_USER")
     pg_password: str = Field(default="", alias="PG_PASSWORD")
+    pg_migrator_user: str = Field(default="", alias="PG_MIGRATOR_USER")
+    pg_migrator_password: str = Field(default="", alias="PG_MIGRATOR_PASSWORD")
     pg_schema: str = Field(default="temple", alias="PG_SCHEMA")
+    db_auto_create_tables: bool = Field(default=False, alias="DB_AUTO_CREATE_TABLES")
 
     # Auth / RBAC
+    auth_backend: str = Field(default="postgres", alias="AUTH_BACKEND")
     auth_session_secret: str = Field(default="", alias="AUTH_SESSION_SECRET")
     auth_cookie_name: str = Field(default="tva_session", alias="AUTH_COOKIE_NAME")
     auth_cookie_secure: bool = Field(default=False, alias="AUTH_COOKIE_SECURE")
@@ -66,7 +70,7 @@ class Settings(BaseSettings):
 
     mask_pii_default: bool = Field(default=True, alias="MASK_PII_DEFAULT")
 
-    @field_validator("auth_session_secret", "pg_password")
+    @field_validator("auth_session_secret", "pg_password", "pg_migrator_password")
     @classmethod
     def _strip(cls, v: str) -> str:
         return v.strip()
@@ -104,6 +108,24 @@ class Settings(BaseSettings):
 
         user = quote_plus(self.pg_user)
         password = quote_plus(self.pg_password)
+        return (
+            f"postgresql+psycopg://{user}:{password}"
+            f"@{self.pg_host}:{self.pg_port}/{self.pg_db}"
+        )
+
+    @property
+    def migrator_database_url(self) -> str:
+        """Return DDL-capable URL if PG_MIGRATOR_USER is set, else fallback to PG_USER."""
+        from urllib.parse import quote_plus
+
+        raw_user = self.pg_migrator_user.strip() or self.pg_user
+        raw_pass = (
+            self.pg_migrator_password
+            if self.pg_migrator_user.strip()
+            else self.pg_password
+        )
+        user = quote_plus(raw_user)
+        password = quote_plus(raw_pass)
         return (
             f"postgresql+psycopg://{user}:{password}"
             f"@{self.pg_host}:{self.pg_port}/{self.pg_db}"

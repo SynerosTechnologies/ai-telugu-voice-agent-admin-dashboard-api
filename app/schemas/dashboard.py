@@ -1,4 +1,4 @@
-"""Pydantic response schemas for all read-only dashboard GET endpoints."""
+"""Pydantic request and response schemas for the dashboard API."""
 
 from __future__ import annotations
 
@@ -13,11 +13,56 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
+class PermissionItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    code: str
+    resource: str
+    action: str
+    description: str | None = None
+
+
+class DepartmentItem(BaseModel):
+    id: int
+    name: str
+    display_name: str
+    description: str | None = None
+    all_temples: bool
+    is_system: bool
+    active: bool
+    permissions: list[str] = Field(default_factory=list)
+    user_count: int = 0
+    created_at: datetime | str
+    updated_at: datetime | str
+
+
+class DepartmentCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=64, pattern="^[a-z0-9][a-z0-9_-]*$")
+    display_name: str = Field(min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    all_temples: bool = False
+    permission_codes: list[str] = Field(default_factory=list)
+
+
+class DepartmentUpdate(BaseModel):
+    display_name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    all_temples: bool | None = None
+    active: bool | None = None
+    permission_codes: list[str] | None = None
+
+
 class AuthUserResponse(BaseModel):
     id: int
     username: str
     display_name: str
-    role: Literal["super_admin", "temple_admin"]
+    email: str | None = None
+    role: str
+    department_id: int | None = None
+    department_name: str
+    department_display_name: str
+    all_temples: bool = False
     temple_slugs: list[str]
     permissions: list[str]
 
@@ -26,24 +71,38 @@ class DashboardUserItem(BaseModel):
     id: int
     username: str
     display_name: str
-    role: Literal["super_admin", "temple_admin"]
+    email: str | None = None
+    role: str
+    department_id: int | None = None
+    department_name: str
+    department_display_name: str
+    all_temples: bool = False
     temple_slugs: list[str]
+    permissions: list[str] = Field(default_factory=list)
     active: bool
-    created_at: str
-    updated_at: str
+    last_login_at: datetime | None = None
+    created_at: datetime | str
+    updated_at: datetime | str
 
 
 class DashboardUserCreate(BaseModel):
     username: str = Field(min_length=3, max_length=80, pattern="^[a-zA-Z0-9._-]+$")
     display_name: str = Field(min_length=1, max_length=120)
+    email: str | None = Field(default=None, max_length=160)
     password: str = Field(min_length=8, max_length=256)
-    role: Literal["super_admin", "temple_admin"]
+    department_id: int | None = Field(default=None, gt=0)
+    department: str | None = Field(default=None, min_length=2, max_length=64)
+    role: str | None = Field(default=None, min_length=2, max_length=64)
     temple_slugs: list[str] = Field(default_factory=list)
+    active: bool = True
 
 
 class DashboardUserUpdate(BaseModel):
     display_name: str | None = Field(default=None, min_length=1, max_length=120)
-    role: Literal["super_admin", "temple_admin"] | None = None
+    email: str | None = Field(default=None, max_length=160)
+    department_id: int | None = Field(default=None, gt=0)
+    department: str | None = Field(default=None, min_length=2, max_length=64)
+    role: str | None = Field(default=None, min_length=2, max_length=64)
     temple_slugs: list[str] | None = None
     active: bool | None = None
     password: str | None = Field(default=None, min_length=8, max_length=256)
@@ -255,6 +314,140 @@ class TempleDetailResponse(TempleItem):
 class TempleListResponse(BaseModel):
     items: list[TempleItem]
     total: int
+
+
+class TempleCreate(BaseModel):
+    slug: str = Field(min_length=2, max_length=64, pattern="^[a-z0-9][a-z0-9-]*$")
+    name: str = Field(min_length=2, max_length=200)
+    name_te: str | None = Field(default=None, max_length=200)
+    district: str | None = Field(default=None, max_length=120)
+    state: str = Field(default="AP", min_length=2, max_length=40)
+    phone: str | None = Field(default=None, max_length=40)
+    active: bool = True
+
+
+class TempleUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=200)
+    name_te: str | None = Field(default=None, max_length=200)
+    district: str | None = Field(default=None, max_length=120)
+    state: str | None = Field(default=None, min_length=2, max_length=40)
+    phone: str | None = Field(default=None, max_length=40)
+    active: bool | None = None
+
+
+class PoojaCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=200)
+    name_te: str | None = Field(default=None, max_length=200)
+    price_paise: int = Field(ge=0)
+    duration_minutes: int = Field(default=30, gt=0)
+    description: str = Field(min_length=1, max_length=2000)
+    description_te: str | None = Field(default=None, max_length=2000)
+    active: bool = True
+
+
+class PoojaUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=200)
+    name_te: str | None = Field(default=None, max_length=200)
+    price_paise: int | None = Field(default=None, ge=0)
+    duration_minutes: int | None = Field(default=None, gt=0)
+    description: str | None = Field(default=None, min_length=1, max_length=2000)
+    description_te: str | None = Field(default=None, max_length=2000)
+    active: bool | None = None
+
+
+class QAPairSchema(BaseModel):
+    q: list[str] = Field(min_length=1)
+    a: str = Field(min_length=1)
+
+
+class KnowledgeEntryItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    document_id: int
+    heading: str
+    topic: str | None = None
+    ready_answer: str | None = None
+    example_asks: list[str] = Field(default_factory=list)
+    qa_pairs: list[QAPairSchema] = Field(default_factory=list)
+    content: str
+    sort_order: int
+    active: bool
+    qdrant_synced: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class KnowledgeEntryCreate(BaseModel):
+    heading: str = Field(min_length=1, max_length=300)
+    topic: str | None = Field(default=None, max_length=300)
+    ready_answer: str | None = None
+    example_asks: list[str] = Field(default_factory=list)
+    qa_pairs: list[QAPairSchema] = Field(default_factory=list)
+    content: str = ""
+    sort_order: int = 0
+    active: bool = True
+
+
+class KnowledgeEntryUpdate(BaseModel):
+    heading: str | None = Field(default=None, min_length=1, max_length=300)
+    topic: str | None = Field(default=None, max_length=300)
+    ready_answer: str | None = None
+    example_asks: list[str] | None = None
+    qa_pairs: list[QAPairSchema] | None = None
+    content: str | None = None
+    sort_order: int | None = None
+    active: bool | None = None
+
+
+class KnowledgeDocumentItem(BaseModel):
+    id: int
+    temple_id: int | None = None
+    temple_slug: str | None = None
+    temple_name: str | None = None
+    slug: str
+    title: str
+    kind: Literal["temple", "general"]
+    language: str
+    source_path: str | None = None
+    status: Literal["draft", "published", "archived"]
+    version: int
+    entry_count: int = 0
+    unsynced_entry_count: int = 0
+    last_ingested_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class KnowledgeDocumentDetailResponse(KnowledgeDocumentItem):
+    raw_markdown: str
+    entries: list[KnowledgeEntryItem] = Field(default_factory=list)
+
+
+class KnowledgeDocumentListResponse(BaseModel):
+    items: list[KnowledgeDocumentItem]
+    total: int
+
+
+class KnowledgeDocumentCreate(BaseModel):
+    temple_id: int | None = Field(default=None, gt=0)
+    temple_slug: str | None = Field(default=None, min_length=2, max_length=64)
+    slug: str | None = Field(default=None, min_length=2, max_length=64, pattern="^[a-z0-9][a-z0-9-]*$")
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    kind: Literal["temple", "general"] = "temple"
+    language: str = Field(default="te", min_length=2, max_length=16)
+    source_path: str | None = Field(default=None, max_length=300)
+    status: Literal["draft", "published", "archived"] = "draft"
+    raw_markdown: str | None = None
+    entries: list[KnowledgeEntryCreate] = Field(default_factory=list)
+
+
+class KnowledgeDocumentUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    language: str | None = Field(default=None, min_length=2, max_length=16)
+    source_path: str | None = Field(default=None, max_length=300)
+    status: Literal["draft", "published", "archived"] | None = None
+    raw_markdown: str | None = None
 
 
 class BookingItem(BaseModel):

@@ -19,7 +19,7 @@ from app.auth.security import (
 )
 from app.auth.store import AuthUserStore
 from app.config import Settings, get_settings
-from app.db.session import get_readonly_session
+from app.db.session import get_readonly_session, get_write_session
 from app.main import app
 from app.repositories.dashboard import DashboardRepository, TempleAccessDeniedError
 from app.routers import auth as auth_router
@@ -32,10 +32,27 @@ from app.schemas.dashboard import (
 
 
 def test_allowed_http_methods_only():
-    allowed_mutations = {"/api/auth/login", "/api/auth/logout", "/api/users", "/api/users/{user_id}"}
-    for route in app.routes:
-        path = getattr(route, "path", "")
-        methods = getattr(route, "methods", None) or set()
+    allowed_mutations = {
+        "/api/auth/login",
+        "/api/auth/logout",
+        "/api/users",
+        "/api/users/{user_id}",
+        "/api/departments",
+        "/api/departments/{department_id}",
+        "/api/temples",
+        "/api/temples/{temple_id}",
+        "/api/temples/{temple_id}/poojas",
+        "/api/temples/{temple_id}/poojas/{pooja_id}",
+        "/api/knowledgebase",
+        "/api/knowledgebase/import-markdown",
+        "/api/knowledgebase/{document_id}",
+        "/api/knowledgebase/{document_id}/entries",
+        "/api/knowledgebase/{document_id}/entries/{entry_id}",
+    }
+    paths = app.openapi()["paths"]
+    assert len(paths) >= 20
+    for path, operations in paths.items():
+        methods = {m.upper() for m in operations.keys()}
         if path.startswith("/api") and path not in allowed_mutations:
             assert methods <= {"GET", "HEAD", "OPTIONS"}, (
                 f"Unexpected mutating methods {methods} on {path}"
@@ -80,6 +97,7 @@ async def test_rbac_auth_and_temple_scoping(tmp_path, monkeypatch):
     auth_db = tmp_path / "auth.db"
     test_settings = Settings(
         ENVIRONMENT="development",
+        AUTH_BACKEND="sqlite",
         AUTH_SESSION_SECRET="x" * 64,
         AUTH_DB_PATH=str(auth_db),
         AUTH_COOKIE_SECURE=False,
@@ -104,6 +122,7 @@ async def test_rbac_auth_and_temple_scoping(tmp_path, monkeypatch):
 
     app.dependency_overrides[get_settings] = lambda: test_settings
     app.dependency_overrides[get_readonly_session] = _fake_session
+    app.dependency_overrides[get_write_session] = _fake_session
     auth_router._rate_limiter = LoginRateLimiter(max_attempts=10, window_seconds=300)
 
     now = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
